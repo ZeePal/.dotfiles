@@ -1,2 +1,2 @@
 #!/bin/sh
-exec agentwrap ~/.npm-global/bin/pi "$@"
+exec /usr/local/bin/agentwrap ~/.npm-global/bin/pi "$@"

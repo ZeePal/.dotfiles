@@ -1,0 +1,2 @@
+#!/bin/sh
+exec /usr/local/bin/agentwrap /usr/local/bin/agy "$@"

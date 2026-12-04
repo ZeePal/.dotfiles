@@ -1,0 +1,8 @@
+{
+    "enableTerminalSandbox": true,
+    "model": "Gemini 4 Hydrogen (Low)",
+    "notifications": true,
+    "runningLightSpeed": "fast",
+    "toolPermission": "proceed-in-sandbox",
+    "trustedWorkspaces": []
+}

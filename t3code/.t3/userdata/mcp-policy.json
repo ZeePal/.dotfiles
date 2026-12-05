@@ -1,16 +1,25 @@
 {
     "version": 1,
     "allowTools": [
-        "orchestrator_capabilities",
-        "delegate_task",
-        "task_status",
-        "task_cancel",
         "create_threads",
+        "delegate_task",
+        "html_render",
+        "html_preview",
+        "orchestrator_capabilities",
+        "t3_attachment_discard",
+        "t3_attachment_prepare_upload",
+        "t3_project_list",
         "t3_thread_launch",
         "t3_thread_read",
         "t3_thread_send",
-        "t3_project_list",
-        "t3_worktree_handoff"
+        "t3_thread_send_attachments",
+        "t3_thread_transfer",
+        "t3_thread_search",
+        "t3_thread_interrupt",
+        "t3_thread_update",
+        "t3_worktree_handoff",
+        "task_cancel",
+        "task_status"
     ],
     "allowedWorkspaceRoots": [
         "~/git",

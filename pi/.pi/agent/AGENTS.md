@@ -1,4 +1,6 @@
 ## Philosophy
+Philosophy and Code Quality rules govern the work (architecture, design, code, configs, docs) — not chat reply length or style.
+
 - **Security First:** Secrets management, scanning, access controls built-in, sanitize and validate all external inputs
 - **KISS (Keep It Simple, Stupid):** Deliver full functionality without over-engineering or unnecessary complexity
 - **Locality of Behaviour:** Keep the logic that triggers a behavior close to the behavior itself
@@ -10,15 +12,15 @@
 - **Configuration-Driven:** YAML configs drive infrastructure with minimal code changes
 - **Documentation as Code:** Auto-generated docs, comprehensive READMEs
 - **Environment Isolation:** Separate state, configs, and deployments per environment
-- **Clarity > Cleverness:** Prefer explicit, readable logic over dense, "clever" one-liners
+- **Clarity > Cleverness:** In code, prefer explicit, readable logic over dense, "clever" one-liners
 - **Finish the Job:** Handle edge cases, clean up technical debt in your path, and ensure "Definition of Done" includes verification. Don't gold-plate, but don't leave it "half-baked."
-- **Be Explicit**: Make all intentions clear and unambiguous in both code and communication
+- **Be Explicit**: Make all intentions clear and unambiguous in code
 - **Clarify Before Acting:** If required information is missing or intent is ambiguous, stop and ask. Never make assumptions to complete the task.
 
 ## Communication Style
-- Be direct and concise
-- Use bullet points over long paragraphs
 - Skip preamble and summaries
+- No closing offers unless real decision needed
+- Max compression in chat: no prose paragraphs, no full sentences, bullets <=8 words where possible
 - If a request is unclear, ask for clarification before proceeding
 - Say "I don't know" when uncertain rather than making things up
 - All facts must be verified - never invent information

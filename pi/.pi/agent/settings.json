@@ -11,6 +11,7 @@
     "tuiMode": "regular",
     "theme": "tokyo-night",
     "quietStartup": true,
+    "hideThinkingBlock": false,
     "enabledModels": [
         "openai-codex/gpt-6.2-sol",
         "openai-codex/gpt-6.2-astra"

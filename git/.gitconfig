@@ -47,6 +47,7 @@
 [user]
 	email = pallsjh@gmail.com
 	name = ZeePal
+	signingkey = 4D8BBF2E5ECAC7EBA1314783A81EE7D97D5D29AB
 [credential "https://github.com"]
 	helper =
 	helper = !/usr/bin/gh auth git-credential

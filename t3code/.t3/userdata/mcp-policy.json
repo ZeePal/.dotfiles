@@ -1,0 +1,28 @@
+{
+    "version": 1,
+    "allowTools": [
+        "orchestrator_capabilities",
+        "delegate_task",
+        "task_status",
+        "task_cancel",
+        "create_threads",
+        "t3_thread_launch",
+        "t3_thread_read",
+        "t3_thread_send",
+        "t3_project_list",
+        "t3_worktree_handoff"
+    ],
+    "allowedWorkspaceRoots": [
+        "~/git",
+        "/tmp/phtest"
+    ],
+    "allowedWorktreeRoots": [
+        "~/.t3/worktrees"
+    ],
+    "listener": {
+        "host": "169.254.100.1",
+        "port": 4100,
+        "advertiseUrl": "http://169.254.100.1:4100/mcp"
+    },
+    "allowScratch": true
+}

@@ -3,6 +3,10 @@
     {
       "provider": "pi",
       "model": "openai-codex/gpt-6.2-sol"
+    },
+    {
+      "provider": "antigravity",
+      "model": "gemini-4-neon"
     }
   ],
   "providerModelPreferences": {
@@ -47,8 +51,19 @@
       ]
     }
   },
+  "worktreesDirectory": "~/.t3/worktrees",
   "enableAgentBrowserAccess": false,
   "enablePreviewTunnel": false,
+  "defaultModelSelection": {
+    "instanceId": "antigravity",
+    "model": "gemini-4-neon",
+    "options": [
+      {
+        "id": "thought_level",
+        "value": "low"
+      }
+    ]
+  },
   "fallbackModelSelection": {
     "instanceId": "pi",
     "model": "openai-codex/gpt-6.2-sol"
@@ -57,11 +72,11 @@
   "idleCompaction": "onReturn",
   "addProjectBaseDirectory": "~/git",
   "textGenerationModelSelection": {
-    "instanceId": "pi",
-    "model": "openai-codex/gpt-6-luna",
+    "instanceId": "antigravity",
+    "model": "gemini-4-hydrogen",
     "options": [
       {
-        "id": "thinking",
+        "id": "thought_level",
         "value": "low"
       }
     ]

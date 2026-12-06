@@ -1,0 +1,967 @@
+#!/usr/bin/env python3
+"""Summarize tool calls and usage across agent harness session logs (pi, agy, codex)."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import sys
+from collections import Counter, defaultdict
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta
+from decimal import Decimal, InvalidOperation
+from pathlib import Path
+from typing import Any, Iterator
+
+PI_SESSION_ROOT = Path("~/.pi/agent/sessions").expanduser()
+AGY_CLI_ROOT = Path("~/.gemini/antigravity-cli/brain").expanduser()
+AGY_T3_ROOT = Path("~/.t3/userdata/providers/antigravity").expanduser()
+CODEX_SESSION_ROOT = Path("~/.codex/sessions").expanduser()
+
+ALL_HARNESSES = ("pi", "agy", "codex")
+DEFAULT_HARNESSES = ALL_HARNESSES
+SHELL_TOOL_NAMES = frozenset({"bash", "run_command", "shell", "shell_command", "exec_command"})
+THINKING_SUFFIX_RE = re.compile(r"-(minimal|low|medium|high|xhigh|max|none|off)$", re.IGNORECASE)
+
+LOCAL_TZ = datetime.now().astimezone().tzinfo
+MILLION = Decimal("1000000")
+# Public API standard-tier pricing (USD per 1M tokens), used only when session logs report $0 cost (marked with *).
+MODEL_PRICING: dict[str, dict[str, Decimal]] = {
+    "gpt-5-mini": {"input": Decimal("0.25"), "cacheRead": Decimal("0.025"), "output": Decimal("2")},
+    "gpt-5.1-codex-mini": {"input": Decimal("0.25"), "cacheRead": Decimal("0.03"), "output": Decimal("2")},
+    "gpt-5.4": {"input": Decimal("2.50"), "cacheRead": Decimal("0.25"), "output": Decimal("15")},
+    "gpt-5.5": {"input": Decimal("5"), "cacheRead": Decimal("0.50"), "output": Decimal("30")},
+    "gpt-5.6-sol": {"input": Decimal("5"), "cacheRead": Decimal("0.50"), "output": Decimal("30")},
+    "gpt-6-sol": {"input": Decimal("2"), "cacheRead": Decimal("0.10"), "output": Decimal("10")},
+    "gpt-6-astra": {"input": Decimal("10"), "cacheRead": Decimal("1"), "output": Decimal("50")},
+    "gpt-6.1-sol": {"input": Decimal("2"), "cacheRead": Decimal("0.10"), "output": Decimal("10")},
+    "gpt-6.2-sol": {"input": Decimal("2"), "cacheRead": Decimal("0.10"), "output": Decimal("10")},
+    "gpt-6.2-astra": {"input": Decimal("8"), "cacheRead": Decimal("0.40"), "output": Decimal("40")},
+    "claude-opus-5-5": {
+        "input": Decimal("4"),
+        "cacheRead": Decimal("0.20"),
+        "cacheWrite": Decimal("5"),
+        "output": Decimal("20"),
+    },
+    "gemini-4-neon": {"input": Decimal("3"), "cacheRead": Decimal("0.15"), "output": Decimal("15")},
+    "gemini-4-hydrogen": {"input": Decimal("1.50"), "cacheRead": Decimal("0.075"), "output": Decimal("7.50")},
+}
+
+
+@dataclass(frozen=True)
+class SessionRef:
+    """Reference to a single discovered agent session."""
+
+    harness: str
+    path: Path
+    session_id: str
+    mtime: float
+    cwd: str = ""
+
+
+@dataclass
+class UsageTotals:
+    """Accumulated token counts and USD costs."""
+
+    input: int = 0
+    output: int = 0
+    cache_read: int = 0
+    cache_write: int = 0
+    total_tokens: int = 0
+    cost_input: Decimal = Decimal("0")
+    cost_output: Decimal = Decimal("0")
+    cost_cache_read: Decimal = Decimal("0")
+    cost_cache_write: Decimal = Decimal("0")
+    cost_total: Decimal = Decimal("0")
+
+    def add(self, usage: dict[str, Any]) -> None:
+        """Add a normalized usage dictionary to these totals."""
+        in_t = to_int(usage.get("input"))
+        out_t = to_int(usage.get("output"))
+        cr_t = to_int(usage.get("cacheRead"))
+        cw_t = to_int(usage.get("cacheWrite"))
+        self.input += in_t
+        self.output += out_t
+        self.cache_read += cr_t
+        self.cache_write += cw_t
+        raw_total = usage.get("totalTokens")
+        self.total_tokens += to_int(raw_total) if raw_total is not None else in_t + out_t + cr_t + cw_t
+        cost = usage.get("cost") if isinstance(usage.get("cost"), dict) else {}
+        ci = to_decimal(cost.get("input"))
+        co = to_decimal(cost.get("output"))
+        ccr = to_decimal(cost.get("cacheRead"))
+        ccw = to_decimal(cost.get("cacheWrite"))
+        self.cost_input += ci
+        self.cost_output += co
+        self.cost_cache_read += ccr
+        self.cost_cache_write += ccw
+        raw_cost = cost.get("total")
+        self.cost_total += to_decimal(raw_cost) if raw_cost is not None else ci + co + ccr + ccw
+
+
+@dataclass
+class Options:
+    """Parsed CLI options."""
+
+    paths: list[str]
+    harnesses: tuple[str, ...]
+    recursive: bool
+    last: bool
+    time_range: tuple[datetime, datetime | None] | None
+    model_regex: re.Pattern[str] | None
+    model_exact: str | None
+    split_thinking: bool
+    verbose: int
+
+
+@dataclass
+class BashStats:
+    """Classification counts for shell/bash tool invocations."""
+
+    simple: int = 0
+    chained: int = 0
+    chained_commands: int = 0
+    complex: int = 0
+    complex_lines: int = 0
+
+
+@dataclass
+class Summary:
+    """Aggregated summary across all matched sessions."""
+
+    user_prompts: int = 0
+    harness_counts: Counter[str] = field(default_factory=Counter)
+    tool_counts: Counter[str] = field(default_factory=Counter)
+    bash_by_tool: dict[str, BashStats] = field(default_factory=lambda: defaultdict(BashStats))
+    provider_totals: dict[str, UsageTotals] = field(default_factory=lambda: defaultdict(UsageTotals))
+    model_totals: dict[str, UsageTotals] = field(default_factory=lambda: defaultdict(UsageTotals))
+    preview_priced_models: dict[str, UsageTotals] = field(default_factory=lambda: defaultdict(UsageTotals))
+    cwd_totals: dict[str, UsageTotals] = field(default_factory=lambda: defaultdict(UsageTotals))
+    cwd_model_totals: dict[tuple[str, str], UsageTotals] = field(default_factory=lambda: defaultdict(UsageTotals))
+    session_totals: dict[SessionRef, UsageTotals] = field(default_factory=lambda: defaultdict(UsageTotals))
+    session_model_totals: dict[tuple[SessionRef, str], UsageTotals] = field(
+        default_factory=lambda: defaultdict(UsageTotals)
+    )
+    session_cwds: dict[SessionRef, str] = field(default_factory=dict)
+    total_usage: UsageTotals = field(default_factory=UsageTotals)
+
+
+def to_int(value: Any) -> int:
+    if isinstance(value, bool) or value is None:
+        return 0
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return 0
+
+
+def to_decimal(value: Any) -> Decimal:
+    if isinstance(value, bool) or value is None:
+        return Decimal("0")
+    try:
+        return Decimal(str(value))
+    except (InvalidOperation, ValueError):
+        return Decimal("0")
+
+
+def unique(items: list[str]) -> list[str]:
+    seen: set[str] = set()
+    out: list[str] = []
+    for item in items:
+        if item not in seen:
+            seen.add(item)
+            out.append(item)
+    return out
+
+
+def parse_harnesses(raw_values: list[str] | None) -> tuple[str, ...]:
+    """Parse -H/--harness flags into a validated tuple of harness names."""
+    if not raw_values:
+        return DEFAULT_HARNESSES
+    selected: list[str] = []
+    for raw in raw_values:
+        for token in raw.split(","):
+            name = token.strip().lower()
+            if not name:
+                continue
+            if name == "all":
+                return ALL_HARNESSES
+            if name not in ALL_HARNESSES:
+                valid = ", ".join((*ALL_HARNESSES, "all"))
+                raise ValueError(f"unsupported harness '{name}'; expected one of: {valid}")
+            selected.append(name)
+    return tuple(unique(selected)) or DEFAULT_HARNESSES
+
+
+def parse_args(argv: list[str]) -> Options:
+    """Parse CLI arguments and optional stdin paths."""
+    parser = argparse.ArgumentParser(
+        description="Summarize agent session logs across pi, agy, and codex."
+    )
+    parser.add_argument("paths", nargs="*", help="session dirs/files, project dirs, or session UUIDs")
+    parser.add_argument(
+        "-H",
+        "--harness",
+        action="append",
+        help="filter by harness (pi, agy, codex, all); comma-separated or repeatable. Default: all",
+    )
+    parser.add_argument("-r", "--recursive", action="store_true", help="recurse into provided folders")
+    parser.add_argument("-l", "--last", action="store_true", help="only latest session per matched folder/harness")
+    parser.add_argument("-t", "--time", help="only sessions modified/updated within period, e.g. 2w, 3d, 4h, 30m")
+    parser.add_argument("-v", "--verbose", action="count", default=0, help="show details; -vv also shows sessions")
+    parser.add_argument("-S", "--split-thinking", action="store_true", help="split usage by thinking/effort (:level)")
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument("-m", "--model-regex", help="regex on provider/model:thinking")
+    group.add_argument("-M", "--model-exact", help="exact provider/model:thinking")
+    ns = parser.parse_args(argv)
+    raw_paths = list(ns.paths)
+    if not sys.stdin.isatty():
+        raw_paths.extend(line.strip() for line in sys.stdin if line.strip())
+    return Options(
+        paths=unique(raw_paths),
+        harnesses=parse_harnesses(ns.harness),
+        recursive=ns.recursive,
+        last=ns.last,
+        time_range=parse_time_range(ns.time),
+        model_regex=re.compile(ns.model_regex) if ns.model_regex else None,
+        model_exact=ns.model_exact,
+        split_thinking=ns.split_thinking,
+        verbose=ns.verbose,
+    )
+
+
+def parse_time_range(text: str | None) -> tuple[datetime, datetime | None] | None:
+    """Parse relative or named time period into (start, optional end)."""
+    if not text:
+        return None
+    now = datetime.now(LOCAL_TZ)
+    s = text.strip().lower()
+    m = re.fullmatch(r"(\d+)([wdhm])", s)
+    if m:
+        n = int(m.group(1))
+        unit = m.group(2)
+        deltas = {"w": timedelta(weeks=n), "d": timedelta(days=n), "h": timedelta(hours=n), "m": timedelta(minutes=n)}
+        return now - deltas[unit], None
+    explicit_range = parse_explicit_date_range(s)
+    if explicit_range:
+        return explicit_range
+    return parse_named_time_range(s, now, text)
+
+
+def parse_named_time_range(s: str, now: datetime, original: str) -> tuple[datetime, datetime | None]:
+    today = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    this_month = today.replace(day=1)
+    this_year = today.replace(month=1, day=1)
+    this_week = today - timedelta(days=today.weekday())
+    named: dict[str, tuple[datetime, datetime | None]] = {
+        "today": (today, None),
+        "yesterday": (today - timedelta(days=1), today),
+        "this week": (this_week, None),
+        "last week": (this_week - timedelta(weeks=1), this_week),
+        "this month": (this_month, None),
+        "last month": ((this_month - timedelta(days=1)).replace(day=1), this_month),
+        "this year": (this_year, None),
+        "last year": (this_year.replace(year=this_year.year - 1), this_year),
+    }
+    if s in named:
+        return named[s]
+    raise ValueError(f"unsupported -t period: {original}")
+
+
+def parse_explicit_date_range(text: str) -> tuple[datetime, datetime | None] | None:
+    """Parse YYYY-MM-DD, YYYY-MM-DD<delimiter>YYYY-MM-DD, YYYY-MM, or YYYY."""
+    dates = re.findall(r"\d{4}-\d{2}-\d{2}", text)
+    if len(dates) == 1 and text == dates[0]:
+        start = local_midnight(dates[0])
+        return start, start + timedelta(days=1)
+    if len(dates) == 2:
+        start, end = local_midnight(dates[0]), local_midnight(dates[1])
+        if start > end:
+            start, end = end, start
+        return start, end + timedelta(days=1)
+    if re.fullmatch(r"\d{4}-\d{2}", text):
+        start = datetime.strptime(text, "%Y-%m").replace(tzinfo=LOCAL_TZ)
+        return start, next_month(start)
+    if re.fullmatch(r"\d{4}", text):
+        start = datetime(int(text), 1, 1, tzinfo=LOCAL_TZ)
+        return start, start.replace(year=start.year + 1)
+    return None
+
+
+def local_midnight(date_text: str) -> datetime:
+    return datetime.strptime(date_text, "%Y-%m-%d").replace(tzinfo=LOCAL_TZ)
+
+
+def next_month(value: datetime) -> datetime:
+    if value.month == 12:
+        return value.replace(year=value.year + 1, month=1)
+    return value.replace(month=value.month + 1)
+
+
+def iter_jsonl(path: Path) -> Iterator[dict[str, Any]]:
+    with path.open("r", encoding="utf-8") as handle:
+        for line_number, raw in enumerate(handle, 1):
+            if not raw.strip():
+                continue
+            try:
+                obj = json.loads(raw)
+            except json.JSONDecodeError as exc:
+                raise ValueError(f"Invalid JSON in {path}:{line_number}: {exc.msg}") from exc
+            if isinstance(obj, dict):
+                yield obj
+
+
+# --- Discovery ---
+
+
+def session_dir_name(cwd: Path) -> str:
+    normalized = str(cwd.expanduser().absolute()).strip("/").replace("/", "-")
+    return f"--{normalized}--"
+
+
+def is_under_root(path: Path, root: Path) -> bool:
+    try:
+        path.resolve().relative_to(root.resolve())
+        return True
+    except ValueError:
+        return False
+
+
+def discover_pi_sessions(raw_paths: list[str], recursive: bool) -> list[SessionRef]:
+    if not PI_SESSION_ROOT.exists():
+        return []
+    inputs = raw_paths or [str(PI_SESSION_ROOT)]
+    files: list[Path] = []
+    for raw in inputs:
+        files.extend(resolve_pi_one(raw, recursive))
+    refs: list[SessionRef] = []
+    for path in sorted({p.resolve() for p in files}):
+        sid = path.stem.rsplit("_", 1)[-1]
+        refs.append(SessionRef("pi", path, sid, path.stat().st_mtime, cwd_from_pi_path(path)))
+    return refs
+
+
+def resolve_pi_one(raw: str, recursive: bool) -> list[Path]:
+    expanded = Path(os.path.expandvars(os.path.expanduser(raw)))
+    candidates = [expanded]
+    if not str(expanded).startswith(str(PI_SESSION_ROOT)):
+        mapped = PI_SESSION_ROOT / session_dir_name(expanded)
+        candidates.append(mapped)
+        if recursive:
+            prefix = session_dir_name(expanded)[:-2] + "-"
+            candidates.extend(p for p in PI_SESSION_ROOT.glob(f"{prefix}*--") if p.is_dir())
+    out = [
+        p
+        for p in list(PI_SESSION_ROOT.glob(f"*/{raw}.jsonl")) + list(PI_SESSION_ROOT.glob(f"*/*_{raw}.jsonl"))
+        if p.is_file()
+    ]
+    for c in candidates:
+        if c.is_file():
+            out.append(c)
+        elif c.is_dir() and c.resolve() == PI_SESSION_ROOT.resolve():
+            out.extend(c.rglob("*.jsonl") if recursive else c.glob("*/*.jsonl"))
+        elif c.is_dir():
+            out.extend(c.rglob("*.jsonl") if recursive else c.glob("*.jsonl"))
+    return [p for p in out if is_under_root(p, PI_SESSION_ROOT)]
+
+
+def cwd_from_pi_path(path: Path) -> str:
+    name = path.parent.name
+    if name.startswith("--") and name.endswith("--"):
+        return "/" + name[2:-2].replace("-", "/")
+    return str(path.parent)
+
+
+def discover_agy_sessions(raw_paths: list[str]) -> list[SessionRef]:
+    files: list[Path] = []
+    if AGY_CLI_ROOT.exists():
+        files.extend(AGY_CLI_ROOT.glob("*/.system_generated/logs/transcript.jsonl"))
+    if AGY_T3_ROOT.exists():
+        files.extend(AGY_T3_ROOT.glob("*/antigravity-acp/brain/*/.system_generated/logs/transcript.jsonl"))
+    refs: list[SessionRef] = []
+    for path in sorted({p.resolve() for p in files if p.is_file()}):
+        sid = path.parents[2].name
+        cwd = "agy:t3" if is_under_root(path, AGY_T3_ROOT) else "agy:cli"
+        ref = SessionRef("agy", path, sid, path.stat().st_mtime, cwd)
+        if not raw_paths or matches_generic_filter(ref, raw_paths):
+            refs.append(ref)
+    return refs
+
+
+def discover_codex_sessions(raw_paths: list[str]) -> list[SessionRef]:
+    if not CODEX_SESSION_ROOT.exists():
+        return []
+    refs: list[SessionRef] = []
+    for path in sorted({p.resolve() for p in CODEX_SESSION_ROOT.rglob("*.jsonl") if p.is_file()}):
+        sid = path.stem.rsplit("-", 5)[-1] if "-" in path.stem else path.stem
+        cwd = peek_codex_cwd(path)
+        ref = SessionRef("codex", path, sid, path.stat().st_mtime, cwd)
+        if not raw_paths or matches_generic_filter(ref, raw_paths):
+            refs.append(ref)
+    return refs
+
+
+def peek_codex_cwd(path: Path) -> str:
+    try:
+        for entry in iter_jsonl(path):
+            if entry.get("type") == "session_meta":
+                payload = entry.get("payload")
+                if isinstance(payload, dict) and isinstance(payload.get("cwd"), str):
+                    return payload["cwd"]
+                break
+    except ValueError:
+        pass
+    return str(path.parent)
+
+
+def matches_generic_filter(ref: SessionRef, raw_paths: list[str]) -> bool:
+    for raw in raw_paths:
+        expanded = str(Path(os.path.expandvars(os.path.expanduser(raw))).absolute())
+        if raw == ref.session_id or raw in ref.session_id:
+            return True
+        if str(ref.path) == expanded or (ref.cwd and ref.cwd.startswith(expanded)):
+            return True
+    return False
+
+
+def resolve_sessions(options: Options) -> list[SessionRef]:
+    """Discover and filter sessions across all selected harnesses."""
+    refs: list[SessionRef] = []
+    if "pi" in options.harnesses:
+        refs.extend(discover_pi_sessions(options.paths, options.recursive))
+    if "agy" in options.harnesses:
+        refs.extend(discover_agy_sessions(options.paths))
+    if "codex" in options.harnesses:
+        refs.extend(discover_codex_sessions(options.paths))
+    if options.time_range:
+        start, end = options.time_range
+        refs = [r for r in refs if is_in_time_range(r.mtime, start, end)]
+    if options.model_regex or options.model_exact:
+        refs = [r for r in refs if session_matches_model(r, options)]
+    if options.last:
+        refs = latest_per_group(refs)
+    if not refs:
+        raise FileNotFoundError(f"no matching sessions for harnesses: {', '.join(options.harnesses)}")
+    return sorted(refs, key=lambda r: (r.harness, str(r.path), r.session_id))
+
+
+def is_in_time_range(mtime: float, start: datetime, end: datetime | None) -> bool:
+    modified = datetime.fromtimestamp(mtime, LOCAL_TZ)
+    return modified >= start and (end is None or modified < end)
+
+
+def latest_per_group(refs: list[SessionRef]) -> list[SessionRef]:
+    latest: dict[tuple[str, str], SessionRef] = {}
+    for ref in refs:
+        key = (ref.harness, ref.cwd or str(ref.path.parent))
+        if key not in latest or ref.mtime > latest[key].mtime:
+            latest[key] = ref
+    return list(latest.values())
+
+
+# --- Model filtering ---
+
+
+def session_matches_model(ref: SessionRef, options: Options) -> bool:
+    for key in iter_session_model_keys(ref):
+        if options.model_exact and key == options.model_exact:
+            return True
+        if options.model_regex and options.model_regex.search(key):
+            return True
+    return False
+
+
+def split_model_thinking(raw_model: str, explicit_thinking: str = "") -> tuple[str, str]:
+    """Split a model name into (base_model, thinking_level)."""
+    if explicit_thinking:
+        return raw_model, explicit_thinking.lower()
+    match = THINKING_SUFFIX_RE.search(raw_model)
+    if match:
+        return raw_model[: match.start()], match.group(1).lower()
+    return raw_model, ""
+
+
+def iter_session_model_keys(ref: SessionRef) -> Iterator[str]:
+    if ref.harness == "pi":
+        yield from iter_pi_model_keys(ref.path)
+    elif ref.harness == "agy":
+        for entry in iter_jsonl(ref.path):
+            if entry.get("type") == "PLANNER_RESPONSE" and entry.get("model"):
+                base, thinking = split_model_thinking(str(entry["model"]))
+                yield f"antigravity/{base}:{thinking}"
+    elif ref.harness == "codex":
+        for entry in iter_jsonl(ref.path):
+            t = entry.get("type")
+            pl = entry.get("payload") if isinstance(entry.get("payload"), dict) else {}
+            if t == "turn_context" and pl.get("model"):
+                base, thinking = split_model_thinking(str(pl["model"]), str(pl.get("effort") or ""))
+                yield f"codex/{base}:{thinking}"
+
+
+def iter_pi_model_keys(path: Path) -> Iterator[str]:
+    provider, model, thinking = "unknown", "unknown", ""
+    for entry in iter_jsonl(path):
+        etype = entry.get("type")
+        if etype == "model_change":
+            provider = str(entry.get("provider") or provider)
+            model = str(entry.get("modelId") or entry.get("model") or model)
+        elif etype == "thinking_level_change":
+            thinking = str(entry.get("thinkingLevel") or "")
+        elif etype == "message":
+            msg = entry.get("message")
+            if not isinstance(msg, dict) or msg.get("role") != "assistant":
+                continue
+            provider = str(msg.get("provider") or provider)
+            model = str(msg.get("model") or model)
+        else:
+            continue
+        yield f"pi/{provider}/{model}:{thinking}"
+
+
+# --- Summarization ---
+
+
+def summarize_session(ref: SessionRef, summary: Summary, split_thinking: bool = False) -> None:
+    """Dispatch session summarization to the appropriate harness parser."""
+    summary.harness_counts[ref.harness] += 1
+    summary.session_cwds[ref] = ref.cwd
+    if ref.harness == "pi":
+        summarize_pi(ref, summary, split_thinking)
+    elif ref.harness == "agy":
+        summarize_agy(ref, summary, split_thinking)
+    elif ref.harness == "codex":
+        summarize_codex(ref, summary, split_thinking)
+
+
+def record_usage(
+    summary: Summary,
+    ref: SessionRef,
+    provider: str,
+    raw_model: str,
+    usage: dict[str, Any],
+    *,
+    thinking: str = "",
+    split_thinking: bool = False,
+) -> None:
+    cwd = summary.session_cwds.get(ref, ref.cwd)
+    base_model, level = split_model_thinking(raw_model, thinking)
+    model_key = f"{provider}/{base_model}:{level}" if (split_thinking and level) else f"{provider}/{base_model}"
+    summary.provider_totals[provider].add(usage)
+    summary.model_totals[model_key].add(usage)
+    if base_model in MODEL_PRICING:
+        summary.preview_priced_models[base_model].add(usage)
+    summary.cwd_totals[cwd].add(usage)
+    summary.cwd_model_totals[(cwd, model_key)].add(usage)
+    summary.session_totals[ref].add(usage)
+    summary.session_model_totals[(ref, model_key)].add(usage)
+    summary.total_usage.add(usage)
+
+
+def summarize_pi(ref: SessionRef, summary: Summary, split_thinking: bool) -> None:
+    thinking = ""
+    for entry in iter_jsonl(ref.path):
+        etype = entry.get("type")
+        if etype == "session" and isinstance(entry.get("cwd"), str):
+            summary.session_cwds[ref] = entry["cwd"]
+            continue
+        if etype == "thinking_level_change":
+            thinking = str(entry.get("thinkingLevel") or "")
+            continue
+        if etype != "message":
+            continue
+        msg = entry.get("message")
+        if not isinstance(msg, dict):
+            continue
+        if msg.get("role") == "user":
+            summary.user_prompts += 1
+            continue
+        if msg.get("role") != "assistant":
+            continue
+        collect_pi_tool_calls(msg.get("content"), summary)
+        usage = msg.get("usage")
+        if isinstance(usage, dict):
+            provider = f"pi/{msg.get('provider') or 'unknown'}"
+            model = str(msg.get("model") or "unknown")
+            record_usage(summary, ref, provider, model, usage, thinking=thinking, split_thinking=split_thinking)
+
+
+def collect_pi_tool_calls(content: Any, summary: Summary) -> None:
+    if not isinstance(content, list):
+        return
+    for block in content:
+        if not isinstance(block, dict) or block.get("type") != "toolCall":
+            continue
+        name = block.get("name")
+        if not isinstance(name, str) or not name:
+            continue
+        summary.tool_counts[name] += 1
+        if name in SHELL_TOOL_NAMES:
+            classify_bash(block.get("arguments"), summary.bash_by_tool[name])
+
+
+def summarize_agy(ref: SessionRef, summary: Summary, split_thinking: bool) -> None:
+    for entry in iter_jsonl(ref.path):
+        etype = entry.get("type")
+        if etype == "USER_INPUT" and entry.get("source") == "USER_EXPLICIT":
+            summary.user_prompts += 1
+            continue
+        if etype != "PLANNER_RESPONSE":
+            continue
+        collect_agy_tool_calls(entry.get("tool_calls"), summary)
+        in_t = to_int(entry.get("input_tokens"))
+        out_t = to_int(entry.get("output_tokens"))
+        cr_t = to_int(entry.get("cache_read_tokens"))
+        if in_t or out_t or cr_t:
+            model = str(entry.get("model") or "unknown")
+            usage = {"input": in_t, "output": out_t, "cacheRead": cr_t, "cacheWrite": 0}
+            record_usage(summary, ref, "antigravity", model, usage, split_thinking=split_thinking)
+
+
+def collect_agy_tool_calls(tool_calls: Any, summary: Summary) -> None:
+    if not isinstance(tool_calls, list):
+        return
+    for call in tool_calls:
+        if not isinstance(call, dict):
+            continue
+        name = call.get("name")
+        if not isinstance(name, str) or not name:
+            continue
+        summary.tool_counts[name] += 1
+        if name in SHELL_TOOL_NAMES:
+            args = call.get("args") if isinstance(call.get("args"), dict) else {}
+            cmd = decode_agy_arg(args.get("CommandLine") or args.get("command") or "")
+            classify_bash({"command": cmd}, summary.bash_by_tool[name])
+
+
+def decode_agy_arg(value: Any) -> str:
+    if not isinstance(value, str):
+        return ""
+    if value.startswith('"') and value.endswith('"'):
+        try:
+            decoded = json.loads(value)
+            if isinstance(decoded, str):
+                return decoded
+        except json.JSONDecodeError:
+            pass
+    return value
+
+
+def summarize_codex(ref: SessionRef, summary: Summary, split_thinking: bool) -> None:
+    model = "unknown"
+    effort = ""
+    prev_totals = (0, 0, 0)  # (input, cached_input, output)
+    for entry in iter_jsonl(ref.path):
+        etype = entry.get("type")
+        pl = entry.get("payload") if isinstance(entry.get("payload"), dict) else {}
+        if etype == "session_meta":
+            if isinstance(pl.get("cwd"), str):
+                summary.session_cwds[ref] = pl["cwd"]
+        elif etype == "turn_context":
+            model = str(pl.get("model") or model)
+            effort = str(pl.get("effort") or effort)
+        elif etype == "event_msg":
+            prev_totals = handle_codex_event(pl, ref, "codex", model, effort, prev_totals, summary, split_thinking)
+        elif etype == "response_item":
+            handle_codex_response_item(pl, summary)
+
+
+def handle_codex_event(
+    pl: dict[str, Any],
+    ref: SessionRef,
+    provider: str,
+    model: str,
+    effort: str,
+    prev_totals: tuple[int, int, int],
+    summary: Summary,
+    split_thinking: bool,
+) -> tuple[int, int, int]:
+    ptype = pl.get("type")
+    if ptype == "user_message":
+        summary.user_prompts += 1
+        return prev_totals
+    if ptype != "token_count":
+        return prev_totals
+    info = pl.get("info") if isinstance(pl.get("info"), dict) else {}
+    total_u = info.get("total_token_usage") if isinstance(info.get("total_token_usage"), dict) else {}
+    cur_in = to_int(total_u.get("input_tokens"))
+    cur_cr = to_int(total_u.get("cached_input_tokens"))
+    cur_out = to_int(total_u.get("output_tokens"))
+    d_in, d_cr, d_out = cur_in - prev_totals[0], cur_cr - prev_totals[1], cur_out - prev_totals[2]
+    if d_in > 0 or d_cr > 0 or d_out > 0:
+        uncached_in = max(0, d_in - d_cr)
+        usage = {"input": uncached_in, "output": max(0, d_out), "cacheRead": max(0, d_cr), "cacheWrite": 0}
+        record_usage(summary, ref, provider, model, usage, thinking=effort, split_thinking=split_thinking)
+        return (cur_in, cur_cr, cur_out)
+    return prev_totals
+
+
+def handle_codex_response_item(pl: dict[str, Any], summary: Summary) -> None:
+    if pl.get("type") not in ("function_call", "custom_tool_call"):
+        return
+    name = pl.get("name")
+    if not isinstance(name, str) or not name:
+        return
+    summary.tool_counts[name] += 1
+    if name in SHELL_TOOL_NAMES:
+        raw_args = pl.get("arguments") or pl.get("input")
+        args = json.loads(raw_args) if isinstance(raw_args, str) and raw_args.startswith("{") else {}
+        cmd = args.get("command") or args.get("cmd") if isinstance(args, dict) else ""
+        if isinstance(cmd, list):
+            cmd = " ".join(str(x) for x in cmd)
+        classify_bash({"command": cmd}, summary.bash_by_tool[name])
+
+
+# --- Bash classification ---
+
+
+def classify_bash(arguments: Any, stats: BashStats) -> None:
+    command = arguments.get("command") if isinstance(arguments, dict) else ""
+    if not isinstance(command, str):
+        command = ""
+    heredoc_lines = count_complex_lines(command)
+    if heredoc_lines is not None:
+        stats.complex += 1
+        stats.complex_lines += heredoc_lines
+        return
+    command_count = len(re.findall(r"&&|\|\||;|\|", command)) + 1
+    command_count += len([line for line in command.splitlines()[1:] if line.strip()])
+    if command_count <= 3 and command.count("\n") <= 2:
+        stats.simple += 1
+    else:
+        stats.chained += 1
+        stats.chained_commands += command_count
+
+
+def count_complex_lines(command: str) -> int | None:
+    if re.search(r"\bpython3\s+-\s*<<-?\s*['\"]?PY['\"]?", command):
+        return max(1, command.count("\n") + 1)
+    return count_heredoc_body_lines(command)
+
+
+def count_heredoc_body_lines(command: str) -> int | None:
+    lines = command.splitlines()
+    total, found, index = 0, False, 0
+    while index < len(lines):
+        match = re.search(r"<<-?\s*['\"]?([A-Za-z_][A-Za-z0-9_]*)['\"]?", lines[index])
+        if not match:
+            index += 1
+            continue
+        found = True
+        marker = match.group(1)
+        index += 1
+        body_start = index
+        while index < len(lines) and lines[index].strip() != marker:
+            index += 1
+        total += max(0, index - body_start)
+        if index < len(lines):
+            index += 1
+    return total if found else None
+
+
+# --- Rendering ---
+
+
+def price(tokens: int, rate: Decimal) -> Decimal:
+    return Decimal(tokens) * rate / MILLION
+
+
+def preview_cost_for_model(model_key: str, totals: UsageTotals, kind: str) -> Decimal:
+    model = model_key.rsplit("/", 1)[-1].split(":", 1)[0]
+    if model not in MODEL_PRICING:
+        return Decimal("0")
+    rates = MODEL_PRICING[model]
+    if kind == "input" and "input" in rates:
+        return price(totals.input, rates["input"])
+    if kind == "output" and "output" in rates:
+        return price(totals.output, rates["output"])
+    if kind == "cacheRead" and "cacheRead" in rates:
+        return price(totals.cache_read, rates["cacheRead"])
+    if kind == "cacheWrite" and "cacheWrite" in rates:
+        return price(totals.cache_write, rates["cacheWrite"])
+    return Decimal("0")
+
+
+def fmt_cost(value: Decimal) -> str:
+    return f"{value:.10f}".rstrip("0").rstrip(".") or "0"
+
+
+def usage_line(label: str, tokens: int, cost: Decimal, preview: Decimal | None, force_star: bool = False) -> str:
+    shown = cost if cost else (preview or Decimal("0"))
+    star = "*" if force_star or (not cost and preview) else ""
+    return f"    {label:<12} {tokens:>12,} / ${fmt_cost(shown)}{star}"
+
+
+def displayed_costs(
+    totals: UsageTotals,
+    previews: tuple[Decimal, Decimal, Decimal, Decimal],
+) -> tuple[Decimal, Decimal, Decimal, Decimal, bool]:
+    p_in, p_out, p_cr, p_cw = previews
+    used_preview = (
+        (totals.cost_input == 0 and p_in > 0)
+        or (totals.cost_output == 0 and p_out > 0)
+        or (totals.cost_cache_read == 0 and p_cr > 0)
+        or (totals.cost_cache_write == 0 and p_cw > 0)
+    )
+    return (
+        totals.cost_input if totals.cost_input else p_in,
+        totals.cost_output if totals.cost_output else p_out,
+        totals.cost_cache_read if totals.cost_cache_read else p_cr,
+        totals.cost_cache_write if totals.cost_cache_write else p_cw,
+        used_preview,
+    )
+
+
+def render_usage_block(
+    title: str,
+    totals: UsageTotals,
+    previews: tuple[Decimal, Decimal, Decimal, Decimal],
+) -> list[str]:
+    d_in, d_out, d_cr, d_cw, used_preview = displayed_costs(totals, previews)
+    lines = [f"  {title}:"]
+    rows = (
+        ("input:", totals.input, totals.cost_input, previews[0]),
+        ("output:", totals.output, totals.cost_output, previews[1]),
+        ("cacheRead:", totals.cache_read, totals.cost_cache_read, previews[2]),
+        ("cacheWrite:", totals.cache_write, totals.cost_cache_write, previews[3]),
+    )
+    for label, tokens, cost, preview in rows:
+        if tokens > 0:
+            lines.append(usage_line(label, tokens, cost, preview))
+    lines.append(usage_line("totalTokens:", totals.total_tokens, d_in + d_out + d_cr + d_cw, None, used_preview))
+    return lines
+
+
+def render_usage(summary: Summary) -> list[str]:
+    lines = ["Usage:"]
+    sorted_models = sorted(summary.model_totals.items(), key=lambda item: (-item[1].total_tokens, item[0]))
+    if not sorted_models:
+        lines.append("  none")
+        return lines
+    model_previews = {
+        key: tuple(preview_cost_for_model(key, totals, k) for k in ("input", "output", "cacheRead", "cacheWrite"))
+        for key, totals in sorted_models
+    }
+    if len(sorted_models) == 1:
+        key, totals = sorted_models[0]
+        lines.extend(render_usage_block(key, totals, model_previews[key]))
+        return lines
+    total_display = [Decimal("0"), Decimal("0"), Decimal("0"), Decimal("0")]
+    used_preview = False
+    for key, totals in sorted_models:
+        lines.extend(render_usage_block(key, totals, model_previews[key]))
+        d_in, d_out, d_cr, d_cw, m_prev = displayed_costs(totals, model_previews[key])
+        for i, cost in enumerate((d_in, d_out, d_cr, d_cw)):
+            total_display[i] += cost
+        used_preview = used_preview or m_prev
+    total = summary.total_usage
+    lines.extend([
+        "  Total:",
+        usage_line("input:", total.input, total_display[0], None, used_preview),
+        usage_line("output:", total.output, total_display[1], None, used_preview),
+        usage_line("cacheRead:", total.cache_read, total_display[2], None, used_preview),
+        usage_line("cacheWrite:", total.cache_write, total_display[3], None, used_preview),
+        usage_line("totalTokens:", total.total_tokens, sum(total_display), None, used_preview),
+    ])
+    return lines
+
+
+def render_report(refs: list[SessionRef], summary: Summary, verbose: int = 0) -> str:
+    harness_part = ", ".join(f"{h}={summary.harness_counts[h]}" for h in ALL_HARNESSES if summary.harness_counts[h])
+    lines = [
+        f"Sessions: {len(refs)} ({harness_part})",
+        f"User prompts: {summary.user_prompts}",
+        "",
+        "Tool calls:",
+    ]
+    for name, count in sorted(summary.tool_counts.items(), key=lambda x: (-x[1], x[0])):
+        lines.append(f"  {name}: {count}")
+        if name in SHELL_TOOL_NAMES:
+            b = summary.bash_by_tool[name]
+            lines.append(f"    simple: {b.simple}")
+            lines.append(f"    chained: {b.chained} ({b.chained_commands} commands)")
+            lines.append(f"    complex: {b.complex} ({b.complex_lines} lines)")
+    if not summary.tool_counts:
+        lines.append("  none")
+    lines.extend(["", *render_usage(summary)])
+    if verbose:
+        lines.extend(["", *render_details(summary, verbose)])
+    return "\n".join(lines)
+
+
+def render_details(summary: Summary, verbose: int) -> list[str]:
+    lines = ["Details:"]
+    if not summary.cwd_totals:
+        lines.append("  none")
+        return lines
+    costs = {cwd: displayed_group_cost(summary.cwd_model_totals, cwd) for cwd in summary.cwd_totals}
+    rows = sorted(summary.cwd_totals.items(), key=lambda item: (-costs[item[0]][0], -item[1].total_tokens, item[0]))
+    width = max(len(cwd) for cwd, _ in rows) + 1
+    for cwd, totals in rows:
+        cost, used_preview = costs[cwd]
+        star = "*" if used_preview else ""
+        lines.append(f"  {cwd + ':':<{width}} {totals.total_tokens:>12,} / ${fmt_cost(cost)}{star}")
+        if verbose >= 2 and session_count_for_cwd(summary, cwd) > 1:
+            lines.extend(render_session_details(summary, cwd, width))
+    return lines
+
+
+def session_count_for_cwd(summary: Summary, cwd: str) -> int:
+    return sum(1 for ref in summary.session_totals if summary.session_cwds.get(ref) == cwd)
+
+
+def render_session_details(summary: Summary, cwd: str, parent_width: int) -> list[str]:
+    rows = [(ref, totals) for ref, totals in summary.session_totals.items() if summary.session_cwds.get(ref) == cwd]
+    rows.sort(
+        key=lambda item: (
+            -displayed_group_cost(summary.session_model_totals, item[0])[0],
+            -item[1].total_tokens,
+            item[0].session_id,
+        )
+    )
+    lines: list[str] = []
+    for ref, totals in rows:
+        cost, used_preview = displayed_group_cost(summary.session_model_totals, ref)
+        star = "*" if used_preview else ""
+        label = f"[{ref.harness}] {ref.session_id}:"
+        lines.append(f"    {label:<{max(parent_width - 2, len(label))}} {totals.total_tokens:>12,} / ${fmt_cost(cost)}{star}")
+    return lines
+
+
+def displayed_group_cost(
+    group_model_totals: dict[tuple[Any, str], UsageTotals],
+    group_key: Any,
+) -> tuple[Decimal, bool]:
+    total = Decimal("0")
+    used_preview = False
+    for (row_key, model_key), totals in group_model_totals.items():
+        if row_key != group_key:
+            continue
+        previews = tuple(
+            preview_cost_for_model(model_key, totals, k) for k in ("input", "output", "cacheRead", "cacheWrite")
+        )
+        d_in, d_out, d_cr, d_cw, m_prev = displayed_costs(totals, previews)
+        total += d_in + d_out + d_cr + d_cw
+        used_preview = used_preview or m_prev
+    return total, used_preview
+
+
+def main(argv: list[str] | None = None) -> int:
+    options = parse_args(argv or sys.argv[1:])
+    refs = resolve_sessions(options)
+    summary = Summary()
+    for ref in refs:
+        summarize_session(ref, summary, options.split_thinking)
+    print(render_report(refs, summary, options.verbose))
+    if summary.total_usage.cost_total == 0 and not summary.preview_priced_models:
+        print("warning: costs are $0 and no preview cost data is available", file=sys.stderr)
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        raise SystemExit(main())
+    except (FileNotFoundError, ValueError, re.error) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        raise SystemExit(1)

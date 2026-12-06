@@ -78,6 +78,22 @@
     "instanceId": "pi",
     "model": "openai-codex/gpt-6.2-sol"
   },
+  "projectSettingsOverrides": {
+    "98029e11-3f54-4917-bba0-5a6c1cfe23e2": {
+      "mcpServers": {
+        "pinhole": {
+          "enabled": true
+        }
+      }
+    },
+    "2a831f18-a71b-489c-8ea8-7f1e59206365": {
+      "mcpServers": {
+        "pinhole": {
+          "enabled": true
+        }
+      }
+    }
+  },
   "projectSettingsFolded": true,
   "providerDisplayNamesMigrated": true,
   "githubStarPromptDismissed": true,
@@ -107,6 +123,7 @@
       "driver": "pi",
       "displayName": "Pi",
       "enabled": true,
+      "usageAccess": "allowed",
       "config": {
         "binaryPath": "/home/zp/bin/pi",
         "launchArgs": "--no-builtin-tools"
@@ -116,6 +133,7 @@
       "driver": "antigravity",
       "displayName": "Antigravity",
       "enabled": true,
+      "usageAccess": "allowed",
       "config": {
         "binaryPath": "/home/zp/bin/agy"
       }
@@ -127,20 +145,10 @@
       "transport": {
         "type": "stdio",
         "command": "pinhole-mcp",
-        "args": ["bridge"],
+        "args": [
+          "bridge"
+        ],
         "env": []
-      }
-    }
-  },
-  "projectSettingsOverrides": {
-    "98029e11-3f54-4917-bba0-5a6c1cfe23e2": {
-      "mcpServers": {
-        "pinhole": { "enabled": true }
-      }
-    },
-    "2a831f18-a71b-489c-8ea8-7f1e59206365": {
-      "mcpServers": {
-        "pinhole": { "enabled": true }
       }
     }
   }

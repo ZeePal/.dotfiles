@@ -1,2 +1,2 @@
 #!/bin/sh
-exec /usr/local/bin/agentwrap /usr/local/bin/agy "$@"
+exec ~/.cargo/bin/pinhole-mcp run -- /usr/local/bin/agentwrap /usr/local/bin/agy "$@"

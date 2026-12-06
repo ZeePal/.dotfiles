@@ -120,5 +120,28 @@
         "binaryPath": "/home/zp/bin/agy"
       }
     }
+  },
+  "mcpServers": {
+    "pinhole": {
+      "enabled": false,
+      "transport": {
+        "type": "stdio",
+        "command": "pinhole-mcp",
+        "args": ["bridge"],
+        "env": []
+      }
+    }
+  },
+  "projectSettingsOverrides": {
+    "98029e11-3f54-4917-bba0-5a6c1cfe23e2": {
+      "mcpServers": {
+        "pinhole": { "enabled": true }
+      }
+    },
+    "2a831f18-a71b-489c-8ea8-7f1e59206365": {
+      "mcpServers": {
+        "pinhole": { "enabled": true }
+      }
+    }
   }
 }

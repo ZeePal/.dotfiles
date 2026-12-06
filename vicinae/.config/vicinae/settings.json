@@ -67,6 +67,13 @@
             }
          }
       },
+      "files": {
+         "preferences": {
+            "autoIndexing": false,
+            "excludedIndexingPaths": [],
+            "indexingPaths": []
+         }
+      },
       "font": {
          "entrypoints": {
             "browse": {

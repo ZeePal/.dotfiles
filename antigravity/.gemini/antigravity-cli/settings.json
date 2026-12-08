@@ -1,6 +1,6 @@
 {
     "enableTerminalSandbox": true,
-    "model": "Gemini 4 Hydrogen (Low)",
+    "model": "Gemini 4 Neon (Medium)",
     "notifications": true,
     "runningLightSpeed": "fast",
     "toolPermission": "proceed-in-sandbox",

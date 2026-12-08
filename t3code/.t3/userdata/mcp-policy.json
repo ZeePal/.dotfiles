@@ -29,7 +29,8 @@
         "t3_worktree_list",
         "t3_worktree_status",
         "task_cancel",
-        "task_status"
+        "task_status",
+        "tool_search"
     ],
     "allowedWorkspaceRoots": [
         "~/git",

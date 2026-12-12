@@ -1,8 +1,7 @@
 {
-    "enableTerminalSandbox": true,
-    "model": "Gemini 4 Neon (Medium)",
-    "notifications": true,
-    "runningLightSpeed": "fast",
-    "toolPermission": "proceed-in-sandbox",
-    "trustedWorkspaces": []
+  "enableTerminalSandbox": true,
+  "model": "Gemini 4 Neon (Medium)",
+  "notifications": true,
+  "runningLightSpeed": "fast",
+  "toolPermission": "proceed-in-sandbox"
 }

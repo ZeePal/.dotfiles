@@ -1,2 +1,5 @@
 #!/bin/sh
+if [ "$1" = "usage" ] && { [ "$#" -eq 1 ] || { [ "$#" -eq 2 ] && [ "$2" = "--json" ]; }; }; then
+    exec /usr/local/bin/agy "$@"
+fi
 exec ~/.cargo/bin/pinhole-mcp run -- /usr/local/bin/agentwrap /usr/local/bin/agy "$@"

@@ -98,6 +98,7 @@
   "providerDisplayNamesMigrated": true,
   "githubStarPromptDismissed": true,
   "idleCompaction": "onReturn",
+  "threadGroupsEnabled": true,
   "defaultThreadEnvMode": "local",
   "addProjectBaseDirectory": "~/git",
   "textGenerationModelSelection": {

@@ -14,7 +14,7 @@ alias gfm="gcom && gf"
 alias gfa="git pull --ff-only --all"
 
 alias gco="git checkout"
-alias gcom='git checkout "$(remote_default="$(git branch -lr origin/HEAD)";remote_default="${remote_default##*/}";echo "${remote_default:-main}")"'
+alias gcom='git checkout "$(remote_default="$(git symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null)"; remote_default="${remote_default#origin/}"; echo "${remote_default:-main}")"'
 alias gcon="git checkout -b"
 
 alias o=xdg-open

@@ -9,6 +9,8 @@
     theme = TwoDark
     side-by-side = true
     navigate = true
+    max-line-length = 0
+    wrap-max-lines = unlimited
 
 [merge]
     conflictstyle = diff3

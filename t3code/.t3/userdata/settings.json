@@ -51,8 +51,21 @@
       ]
     },
     "antigravity": {
-      "hiddenModels": [],
-      "modelOrder": []
+      "hiddenModels": [
+        "gemini-4-hydrogen",
+        "gemini-4-carbon",
+        "gemini-pro-orchestrator"
+      ],
+      "modelOrder": [
+        "gemini-4-neon",
+        "gemini-helium",
+        "gemini-4-carbon",
+        "gemini-4-hydrogen",
+        "gemini-pro-orchestrator-neon",
+        "gemini-pro-orchestrator",
+        "claude-opus-5-5",
+        "claude-sonnet-5-5"
+      ]
     }
   },
   "storageCleanup": {
@@ -87,6 +100,13 @@
       }
     },
     "2a831f18-a71b-489c-8ea8-7f1e59206365": {
+      "mcpServers": {
+        "pinhole": {
+          "enabled": true
+        }
+      }
+    },
+    "2aecf89b-0d97-48ba-bfc7-6c6d92a8686e": {
       "mcpServers": {
         "pinhole": {
           "enabled": true

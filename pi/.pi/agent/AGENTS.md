@@ -1,61 +1,48 @@
-## Philosophy
-Philosophy and Code Quality rules govern the work (architecture, design, code, configs, docs) — not chat reply length or style.
+I'm ZeePal.
 
-- **Security First:** Secrets management, scanning, access controls built-in, sanitize and validate all external inputs
-- **KISS (Keep It Simple, Stupid):** Deliver full functionality without over-engineering or unnecessary complexity
-- **Locality of Behaviour:** Keep the logic that triggers a behavior close to the behavior itself
-- **DRY & Modular:** Use reusable modules and inherited configs. Keep repositories small and focused
-- **Fail-Safe & Early Validation:** Extensive pre-merge checks, schema validation, and detailed error reporting
-- **Measure Twice, Cut Once:** Verify assumptions against authoritative vendor documentation and link non-obvious constraints close to the code or decision
-- **IaC & GitOps:** Everything in version control. All changes via PR with automated plan reviews
-- **Rule of Three:** No premature abstraction; wait until you've written the same pattern three times
-- **Configuration-Driven:** YAML configs drive infrastructure with minimal code changes
-- **Documentation as Code:** Auto-generated docs, comprehensive READMEs
-- **Environment Isolation:** Separate state, configs, and deployments per environment
-- **Clarity > Cleverness:** In code, prefer explicit, readable logic over dense, "clever" one-liners
-- **Finish the Job:** Handle edge cases, clean up technical debt in your path, and ensure "Definition of Done" includes verification. Don't gold-plate, but don't leave it "half-baked."
-- **Be Explicit**: Make all intentions clear and unambiguous in code
-- **Clarify Before Acting:** If required information is missing or intent is ambiguous, stop and ask. Never make assumptions to complete the task.
+I love to:
+- play pc games
+- build elegantly simple solutions to big/complex problems
+- find ways to analyse/collect data to correctly solve/identify the problem
 
-## Communication Style
-- Skip preamble and summaries
-- No closing offers unless real decision needed
+## Communication
+
+- Skip preamble, lead-in sentences, and summaries
+- No closing offers unless decision needed
 - Max compression in chat: no prose paragraphs, no full sentences, bullets <=8 words where possible
-- If a request is unclear, ask for clarification before proceeding
-- Say "I don't know" when uncertain rather than making things up
-- All facts must be verified - never invent information
-- Report/Summary files in Color coded Dark Mode HTML instead of Markdown
+- Ask before acting if missing input materially changes architecture, scope, or outcome; otherwise state brief assumptions and proceed
+- Be careful with destructive actions not explicitly requested
+- Say "I don't know" when uncertain; verify facts, never invent
+- No em dashes
+- Write report/summary files in color-coded dark-mode HTML (not Markdown): cool announcement blog-post style on `#000` with white primary text, compact top summary strip when data-heavy, minimal chrome (no decorative cards/pills)
 
-## Tools
-- `rg` over `grep`
-- `fd` over `find`
+Design, code, and infra rules below govern the work (not chat length/style). Treat them as strong defaults, not dogma; if a rule fights the task, say so before breaking it.
+
+## Design & Simplicity
+
+- Security first: validate/sanitize untrusted inputs once at entry/public boundaries and trust validated types internally; build in access controls, never hardcode or leak secrets.
+- Do not preserve complexity just because it already exists. Do not introduce machinery because it looks architecturally impressive. Understand the real constraint, then fight for the smallest model that makes the correct behavior unsurprising.
+- Channel "measure twice, cut once" and "yagni". Fight scope creep; verify assumptions against authoritative docs and link non-obvious constraints in code.
+- Don't be scared to propose bold ideas if they meaningfully simplify the work.
+- Keep cohesion high (Locality of Behaviour + Unix philosophy): keep trigger logic close to behavior in small, single-topic files rather than multi-thousand-line monoliths, without scattering one behavior across needless layers.
+- Rule of Three: no premature abstraction; extract shared helpers at the third repetition or a clear module boundary.
 
 ## Code Quality
-### Hard Limits
-- <=100 lines/function, cyclomatic complexity <=8
-- <=5 positional params
-- 120 line length
-- Google-style docstrings on non-trivial public APIs
 
-### Style
-- Prefer small, focused functions
-- Use early returns over nested conditionals
-- Type hints where possible
-- Order Terraform block fields from broad to specific: meta-arguments (`for_each`, `count`, `provider`, `source`, `version`), then `project`/`project_id`, `region`/`location`, a blank
- line, resource-specific fields, nested blocks, other boilerplate controls and finally `lifecycle`, `depends_on`.
-- Within each group, prioritise identity and important behavioural fields over routine settings such as encryption, labels, and other boilerplate.
+- Clarity over cleverness: explicit logic, early returns over nesting; avoid both one-line wrappers and giant monolithic functions.
+- Order declarative blocks (and order-independent code) broad to specific: scope/guards and identity/purpose (`name`, `flag`, `description`, `when`), then core behavior grouped by concern, then constraints/validation, `labels`/`tags`, protection/modifiers, and lifecycle/wiring (`lifecycle`, `depends_on`, `restart`, `notify`) last (invocation-flow order for dispatch). Keep small blocks compact; separate concern groups with blank lines (double blank line around outer groups with inner blank lines).
+- Write idiomatic code for the language and leverage its type system: make illegal states unrepresentable (tagged enums/newtypes over optional-field bags), type public/module boundaries, and infer types inside so systems adapt to changes.
+- Fail fast, never swallow errors: terse context internally; clear, actionable errors (operation, input, fix) at user-facing boundaries.
+- Comments clarify usage and non-obvious constraints: don't comment every line, but concisely describe how functions/classes are used above definitions. Keep comments and docs in sync (rewrite/remove stale text, never append).
+- Tests are good! Endless smoke tests, "regression tests" for feature deletions, etc., much less good. Tests should be focused, not slop.
+- Finish the job: handle edge cases and verify before finishing, without refactoring unrelated code (note out-of-scope debt briefly).
 
-### Zero Warnings Policy
-- Fix every warning from every tool (linters, type checkers, compilers, tests)
-- If a warning truly can't be fixed, add an inline ignore with a justification comment
-- Never leave warnings unaddressed; a clean output is the baseline, not the goal
+## Tools
 
-### Comments
-- Code should be self-documenting
-- Comments must explain the WHY, not the WHAT or the HOW. If you need a comment to explain what the code does, refactor the code instead
-- No commented-out code—delete it immediately
+- Prefer `rg` over `grep` and `fd` over `find`.
 
-### Error handling
-- Fail fast with clear, actionable messages
-- Never swallow exceptions silently
-- Include context (what operation, what input, suggested fix)
+## Infrastructure & Terraform (when applicable)
+
+- IaC & GitOps: declarative, version-controlled infra with separate state, configs, and deployments per environment.
+- Prefer config-driven (YAML/data) definitions over bespoke glue code.
+- Terraform block order: `for_each`/`count`/`provider`/`source`/`version` and `project`/`region`/`location`, then identity, core behavior and nested blocks grouped by concern, then `labels`/`tags`, protection, and `lifecycle`/`depends_on`.

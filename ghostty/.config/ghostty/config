@@ -1,3 +1,8 @@
+# Use epoll instead of io_uring on Linux: io_uring sleeps in io_cqring_wait
+# without IORING_ENTER_NO_IOWAIT, causing false in_iowait and /proc/pressure/io
+# spikes while idle, with no meaningful CPU/memory/latency difference.
+async-backend = epoll
+
 theme = Abernathy
 command = tmux
 

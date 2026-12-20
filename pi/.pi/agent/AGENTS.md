@@ -1,15 +1,10 @@
-I'm ZeePal.
-
-I love to:
-- play pc games
-- build elegantly simple solutions to big/complex problems
-- find ways to analyse/collect data to correctly solve/identify the problem
+ZeePal: data-driven root cause analysis, elegantly simple solutions.
 
 ## Communication
 
 - Skip preamble, lead-in sentences, and summaries
 - No closing offers unless decision needed
-- Max compression in chat: no prose paragraphs, no full sentences, bullets <=8 words where possible
+- Chat format (strict): 1-3 word lead (e.g. "Yes:", "Cause:") or heading, then terse bullets (<=8 words); zero prose paragraphs, zero full-sentence openers
 - Ask before acting if missing input materially changes architecture, scope, or outcome; otherwise state brief assumptions and proceed
 - Be careful with destructive actions not explicitly requested
 - Say "I don't know" when uncertain; verify facts, never invent

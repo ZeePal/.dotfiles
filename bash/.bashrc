@@ -92,6 +92,7 @@ export GOPATH="$HOME/go"
 export TF_PLUGIN_CACHE_DIR="$HOME/.terraform.d/plugin-cache"
 export RIPGREP_CONFIG_PATH="$HOME/.ripgreprc"
 export DOCKER_HOST="unix://$XDG_RUNTIME_DIR/docker.sock" # docker rootless
+export npm_config_prefix="$HOME/.npm-global"
 
 complete -C '/usr/local/bin/aws_completer' aws
 complete -C '/usr/local/bin/aws_completer' a

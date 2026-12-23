@@ -1,10 +1,6 @@
 {
   "favorites": [
     {
-      "provider": "pi",
-      "model": "openai-codex/gpt-6.2-sol"
-    },
-    {
       "provider": "antigravity",
       "model": "gemini-4-neon"
     }
@@ -26,7 +22,11 @@
         "openai-codex/gpt-6-astra",
         "openai-codex/gpt-6-sol",
         "openai-codex/gpt-6.1-sol",
-        "default"
+        "default",
+        "openai-codex/gpt-6.3-astra",
+        "openai-codex/gpt-6.1-terra",
+        "openai-codex/gpt-6.2-astra",
+        "openai-codex/gpt-6.2-sol"
       ],
       "modelOrder": [
         "openai-codex/gpt-6.2-sol",
@@ -66,6 +66,12 @@
         "claude-opus-5-5",
         "claude-sonnet-5-5"
       ]
+    },
+    "codex": {
+      "hiddenModels": [
+        "gpt-5.6-luna"
+      ],
+      "modelOrder": []
     }
   },
   "storageCleanup": {
@@ -134,7 +140,18 @@
   "providerInstances": {
     "codex": {
       "driver": "codex",
-      "enabled": false
+      "environment": [
+        {
+          "name": "AGENTWRAP_PROFILES",
+          "value": "t3code,t3code-dev",
+          "sensitive": false
+        }
+      ],
+      "enabled": false,
+      "usageAccess": "allowed",
+      "config": {
+        "binaryPath": "/home/zp/bin/codex"
+      }
     },
     "claudeAgent": {
       "driver": "claudeAgent",
@@ -146,10 +163,11 @@
       "environment": [
         {
           "name": "AGENTWRAP_PROFILES",
-          "value": "t3code"
+          "value": "t3code,t3code-dev",
+          "sensitive": false
         }
       ],
-      "enabled": true,
+      "enabled": false,
       "usageAccess": "allowed",
       "config": {
         "binaryPath": "/home/zp/bin/pi",
@@ -162,7 +180,8 @@
       "environment": [
         {
           "name": "AGENTWRAP_PROFILES",
-          "value": "t3code"
+          "value": "t3code,t3code-dev",
+          "sensitive": false
         }
       ],
       "enabled": true,

@@ -80,6 +80,7 @@ Reply shape example:
   - Don't refactor unrelated code (note out-of-scope debt briefly)
 
 ## Tools
+- HTML to PDF: `playwright` (`chromium`, `printBackground: true`, `@page { margin: 0 }`; seamless 1-page for screen/sharing)
 - `rg` over `grep`
 - `fd` over `find`
 

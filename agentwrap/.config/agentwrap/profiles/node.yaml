@@ -1,0 +1,16 @@
+schema_version: 1
+description: Node.js and npm (~/.npm-global)
+extends: system:node
+
+filesystem:
+  paths-add:
+    "~/.npm-global": read
+
+environment:
+  path-prepend:
+    - ~/.npm-global/bin
+  variables-add:
+    npm_config_prefix:
+      type: set
+      value: ~/.npm-global
+      expand_tilde: true

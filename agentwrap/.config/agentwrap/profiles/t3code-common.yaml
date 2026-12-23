@@ -1,0 +1,57 @@
+schema_version: 1
+description: T3 Code Common
+
+filesystem:
+  paths-add:
+    # T3 Code desktop bundle & managed runtimes/tools
+    "/opt/T3 Code (Beta)": read
+    "~/.t3/runtime": read
+    "~/.t3/tools": read
+
+    # Pi MCP extension and status probe (narrower than ~/.t3/caches, which holds
+    # 0600 provider status JSONs and cross-repo PR caches)
+    "~/.t3/caches/pi-t3-mcp-extension.ts": read
+    "~/.t3/caches/pi-status-probe": read
+
+    "~/.t3/worktrees": read
+
+environment:
+  variables-add:
+    # Common & MCP / ACP bridge
+    T3CODE_THREAD_ID: pass
+    T3CODE_MCP_SERVER: pass
+    T3_MCP_URL: pass
+    T3_MCP_BEARER_TOKEN: pass
+    T3_MCP_BROWSER_TOOLS: pass
+    T3_ACP_MCP_ENDPOINT: pass
+    T3_ACP_MCP_AUTHORIZATION: pass
+    T3_ACP_MCP_NODE: pass
+    T3_ACP_MCP_ENTRYPOINT: pass
+    T3_ACP_MCP_TOOL_EXPOSURE: pass
+    ELECTRON_RUN_AS_NODE: pass
+
+    # Pi
+    T3_PI_RUNTIME_MODE: pass
+    T3_PI_MCP_EXTENSION_PATH: pass
+    T3_PI_CACHE_SESSION_ID: pass
+
+    # Antigravity
+    GEMINI_HOME: pass
+    AGY_ACP_FORCE_FILE_STORAGE: pass
+    AGY_CLI_FORCE_FILE_TOKEN_STORAGE: pass
+    AGY_CLI_DISABLE_AUTO_UPDATE: pass
+
+    # Codex
+    CODEX_HOME: pass
+    CODEX_INTERNAL_ORIGINATOR_OVERRIDE: pass
+
+    # Claude
+    CLAUDE_CODE_ENTRYPOINT: pass
+    CLAUDE_CONFIG_DIR: pass
+    CLAUDE_CODE_TASK_LIST_ID: pass
+    CLAUDE_CODE_RESUME_INTERRUPTED_TURN: pass
+    CLAUDE_CODE_RESUME_REASON: pass
+    CLAUDE_CODE_PROMPT_CACHE_TTL: pass
+    CLAUDE_CODE_ENABLE_CFC: pass
+    T3CODE_CLAUDE_CLI: pass
+    MCP_CONNECTION_NONBLOCKING: pass

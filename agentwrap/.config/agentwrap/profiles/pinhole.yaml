@@ -1,0 +1,7 @@
+schema_version: 1
+description: Pinhole MCP bridge
+
+environment:
+  variables-add:
+    ZP_PINHOLE_MCP_URL: pass
+    ZP_PINHOLE_MCP_TOKEN: pass

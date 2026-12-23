@@ -1,2 +1,2 @@
 #!/bin/sh
-exec ~/.cargo/bin/pinhole-mcp run -- /usr/local/bin/agentwrap ~/.npm-global/bin/pi "$@"
+exec ~/.cargo/bin/pinhole-mcp run -- /usr/bin/agentwrap -p pi ~/.npm-global/bin/pi "$@"

@@ -143,6 +143,12 @@
     "pi": {
       "driver": "pi",
       "displayName": "Pi",
+      "environment": [
+        {
+          "name": "AGENTWRAP_PROFILES",
+          "value": "t3code"
+        }
+      ],
       "enabled": true,
       "usageAccess": "allowed",
       "config": {
@@ -153,6 +159,12 @@
     "antigravity": {
       "driver": "antigravity",
       "displayName": "Antigravity",
+      "environment": [
+        {
+          "name": "AGENTWRAP_PROFILES",
+          "value": "t3code"
+        }
+      ],
       "enabled": true,
       "usageAccess": "allowed",
       "config": {

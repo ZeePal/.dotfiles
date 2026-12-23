@@ -1,2 +1,2 @@
 #!/bin/sh
-exec ~/.npm-global/bin/codex "$@"
+exec ~/.local/bin/codex "$@"

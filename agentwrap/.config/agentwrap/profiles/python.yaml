@@ -1,0 +1,8 @@
+schema_version: 1
+description: Python linter configs
+extends: system:python
+
+filesystem:
+  paths-add:
+    '~/.config/black': read
+    '~/.config/pylintrc': read

@@ -1,0 +1,25 @@
+schema_version: 1
+description: Personal baseline
+extends:
+  - system:defaults
+  - rust
+  - node
+  - python
+  - go
+  - terraform
+  - playwright
+  - pinhole
+
+filesystem:
+  paths-add:
+    "~/git": read
+    "~/.dotfiles": read
+    "~/.config/git/ignore": read
+
+environment:
+  path-prepend:
+    - ~/.cargo/bin
+    - ~/go/bin
+    - ~/.local/bin
+  path-append:
+    - ~/.npm-global/bin

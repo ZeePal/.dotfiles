@@ -1,0 +1,11 @@
+schema_version: 1
+description: T3 Code dev
+extends: t3code-common
+
+filesystem:
+  paths-add:
+    "~/.t3/dev/attachments": read
+    "~/.t3/dev/triage": read
+    "~/.t3/dev/providers/antigravity": write
+    "~/.t3/dev/providers/codex": write
+    "~/.t3/dev/antigravity-tmp": write

@@ -1,0 +1,102 @@
+#!/bin/sh
+# Usage: aw <profile[,profile...]> <command> [args...]
+#        aw -p <profile[,profile...]> <command> [args...]
+set -eu
+
+profiles=""
+while [ $# -gt 0 ]; do
+    case "$1" in
+        -p|--profile)
+            [ $# -ge 2 ] || { echo "aw: $1 requires a profile name" >&2; exit 2; }
+            profiles="${profiles:+${profiles},}$2"
+            shift 2
+            ;;
+        --profile=*)
+            profiles="${profiles:+${profiles},}${1#*=}"
+            shift
+            ;;
+        -h|--help)
+            echo "Usage: aw [-p] <profile[,profile...]> <command> [args...]" >&2
+            exit 0
+            ;;
+        -*)
+            echo "aw: unknown option: $1" >&2
+            exit 2
+            ;;
+        *)
+            if [ -z "$profiles" ]; then
+                profiles="$1"
+                shift
+            fi
+            break
+            ;;
+    esac
+done
+
+if [ -z "$profiles" ] || [ $# -lt 1 ]; then
+    echo "Usage: aw [-p] <profile[,profile...]> <command> [args...]" >&2
+    exit 2
+fi
+
+cmd="$1"
+shift
+cmd_path="$(command -v -- "$cmd" 2>/dev/null || true)"
+case "$cmd_path" in
+    */*) ;;
+    *)
+        echo "aw: command not found or not an executable file: $cmd" >&2
+        exit 127
+        ;;
+esac
+if [ ! -f "$cmd_path" ] || [ ! -x "$cmd_path" ]; then
+    echo "aw: command not found or not an executable file: $cmd" >&2
+    exit 127
+fi
+
+# Failsafe: refuse to run unwrapped binaries/commands (e.g. `aw ro bash`, `aw ro claude-insecure`,
+# or a misordered PATH resolving directly to ~/.local/bin/<harness> instead of your wrapper).
+is_agentwrap_wrapper() {
+    [ "$(LC_ALL=C head -c 2 -- "$1" 2>/dev/null || true)" = "#!" ] || return 1
+    head -n 64 -- "$1" 2>/dev/null | awk '
+        NR == 1 { next }
+        {
+            sub(/(^|[ \t])#.*/, "")
+            i = 1
+            while (i <= NF && ($i ~ /^[A-Za-z_][A-Za-z0-9_]*=/ || $i ~ /^(then|do|else|!)$/)) i++
+            if (i > NF) next
+            if ($i ~ /^(if|elif|fi|for|while|until|case|esac|\[|\[\[|test|echo|printf|command|type|which|hash|export|readonly|local|unset|set|shift|return|exit|cd|grep|egrep|fgrep|rg|sed|awk|:|true|false|\||\|\||&&)$/) next
+            for (; i <= NF; i++) {
+                t = $i
+                if ((substr(t, 1, 1) == "\"" && substr(t, length(t), 1) == "\"") ||
+                    (substr(t, 1, 1) == "\047" && substr(t, length(t), 1) == "\047")) {
+                    t = substr(t, 2, length(t) - 2)
+                }
+                if (t !~ /=/ && t !~ /^-/ && (t == "agentwrap" || t ~ /\/agentwrap$/)) {
+                    found = 1
+                    exit 0
+                }
+            }
+        }
+        END { exit(found ? 0 : 1) }
+    '
+}
+
+if ! is_agentwrap_wrapper "$cmd_path"; then
+    echo "aw: refusing to run '$cmd' ($cmd_path): not an agentwrap wrapper script" >&2
+    echo "aw: run 'agentwrap -p $profiles $cmd ...' directly, or ensure PATH resolves to your agentwrap wrapper" >&2
+    exit 2
+fi
+
+merged="${AGENTWRAP_PROFILES:-}"
+old_ifs="$IFS"
+IFS=,
+for item in $profiles; do
+    case ",${merged}," in
+        *",${item},"*) ;;
+        *) merged="${merged:+${merged},}${item}" ;;
+    esac
+done
+IFS="$old_ifs"
+export AGENTWRAP_PROFILES="$merged"
+
+exec "$cmd_path" "$@"

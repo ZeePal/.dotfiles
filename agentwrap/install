@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+set -euo pipefail
+SCRIPT_DIR="$(cd "$(dirname -- "${BASH_SOURCE[0]}")" &>/dev/null && pwd)"
+
+CHECK_MODE=false
+if [[ ${1:-} == "--check" ]] || [[ ${1:-} == "-c" ]]; then
+    CHECK_MODE=true
+fi
+
+CONFIG_DIR="$SCRIPT_DIR/.config/agentwrap"
+EXTRA_STOW_ARGS=()
+if [[ $CHECK_MODE == true ]]; then
+    if [[ -d $CONFIG_DIR ]]; then
+        find "$CONFIG_DIR" -perm /022 -printf 'chmod go-w %p\n'
+    fi
+    EXTRA_STOW_ARGS+=(--no)
+elif [[ -d $CONFIG_DIR ]]; then
+    chmod -R go-w "$CONFIG_DIR"
+fi
+
+stow "${EXTRA_STOW_ARGS[@]}" --verbose --dir="$(realpath "$SCRIPT_DIR/..")" --ignore=install agentwrap || [[ $CHECK_MODE == true ]]

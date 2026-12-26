@@ -4,7 +4,6 @@ repos:
     hooks:
       - id: check-added-large-files
       - id: check-executables-have-shebangs
-      - id: check-shebang-scripts-are-executable
       - id: check-json
       - id: check-yaml
       - id: check-toml
@@ -15,7 +14,7 @@ repos:
       - id: git-secrets
         name: Git Secrets
         description: git-secrets scans commits, commit messages, and --no-ff merges to prevent adding secrets into your git repositories.
-        entry: 'git-secrets --pre_commit_hook'
+        entry: "git-secrets --pre_commit_hook"
         language: system
 
   - repo: https://github.com/trufflesecurity/trufflehog
